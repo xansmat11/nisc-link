@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NISC-Link</title>
+<style>
+:root{--b:#1f3a5f;--a:#2f80ed;--bg:#f4f6fa;--t:#1c2733;--m:#6b7785;--ok:#1e8e4e;--w:#c77700;--e:#c62828}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Arial,sans-serif;background:var(--bg);color:var(--t)}
+button,input,select{font:inherit}.hide{display:none!important}
+#auth{max-width:380px;margin:8vh auto;background:#fff;padding:28px;border-radius:12px;box-shadow:0 4px 20px #0002}
+h1,h2,h3{margin:0 0 10px}label{display:block;margin:10px 0 3px;font-weight:600;font-size:13px}
+input,select{width:100%;padding:8px 10px;border:1px solid #c5cdd8;border-radius:6px;background:#fff}
+.btn{background:var(--a);color:#fff;border:0;padding:8px 14px;border-radius:6px;cursor:pointer;margin-top:12px}
+.btn.s{background:#e6ebf2;color:var(--t);margin:0 2px;padding:4px 9px}
+.err{color:var(--e);margin-top:8px;min-height:18px}#msg{font-size:13px}
+#app{display:flex;min-height:100vh}nav{width:240px;background:var(--b);color:#fff;padding:14px 0;flex:none}
+nav h2{padding:0 16px;font-size:18px}nav small{display:block;padding:0 16px 10px;opacity:.7}
+nav a{display:block;padding:9px 16px;color:#dbe6f5;cursor:pointer}nav a.on,nav a:hover{background:#2c5282;color:#fff}
+main{flex:1;padding:20px;overflow:auto}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.card{background:#fff;border-radius:10px;padding:16px;box-shadow:0 1px 4px #0001;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.k{font-size:26px;font-weight:700;color:var(--b)}
+table{width:100%;border-collapse:collapse}th,td{padding:7px 8px;border-bottom:1px solid #e3e8ef;text-align:left}
+th{background:#eef2f7;font-size:12px;text-transform:uppercase}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
+.tag{padding:2px 8px;border-radius:10px;font-size:12px;background:#e6ebf2}.Reserved{background:#fff1d6}.Delivered{background:#d9f3e3}.Cancelled{background:#fde0e0}
+.pt{background:#fff8e1;border-left:4px solid var(--w);padding:8px 12px;margin-bottom:12px;border-radius:4px}
+@media(max-width:700px){#app{flex-direction:column}nav{width:auto}}
+</style></head><body>
+<div id="auth">
+<h1>NISC-Link</h1><p style="color:var(--m);margin-top:0">Nexora Industrial Solutions Corporation</p>
+<form id="lf" novalidate><label>Email</label><input name="email" type="email" autocomplete="username"><label>Password</label><input name="password" type="password" autocomplete="current-password"><button class="btn" style="width:100%">Log in</button></form>
+<form id="rf" class="hide" novalidate><label>Full name</label><input name="name"><label>Email</label><input name="email" type="email"><label>Password (min. 6 characters)</label><input name="password" type="password"><label>Role</label><select name="role"></select><button class="btn" style="width:100%">Create account</button></form>
+<div class="err" id="ae"></div><p><a href="#" id="sw">Create an account</a></p>
+</div>
+<div id="app" class="hide">
+<nav><h2>NISC-Link</h2><small>Integrated Enterprise System</small><div id="nav"></div></nav>
+<main><div class="top"><div><h2 id="title"></h2><span id="msg"></span></div><div><span id="who"></span> <button class="btn s" id="out">Log out</button></div></div><div id="pg"></div></main>
+</div>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,collection,doc,setDoc,getDoc,updateDoc,onSnapshot,runTransaction,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const app=initializeApp({apiKey:"AIzaSyDbqxD-9qSfM2-wwWhF6J4d32lOAK2dCUE",authDomain:"nisc-link.firebaseapp.com",projectId:"nisc-link",storageBucket:"nisc-link.firebasestorage.app",messagingSenderId:"24835347304",appId:"1:24835347304:web:216fad4eba74723e93fcdd"});
+const auth=getAuth(app),db=getFirestore(app),$=s=>document.querySelector(s),j=a=>a.join("");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ROLES={"Administrator":"*","Management":["dash","f003","f004","f005","f011"],"Sales Representative":["dash","f003","f004","f005","f010"],"Warehouse Staff":["dash","f003","f004","f006","f007"],"Procurement Officer":["dash","f003","f006"],"Quality Inspector":["dash","f003","f007"],"HR / Supervisor":["dash","f008"],"Maintenance Staff":["dash","f009"],"Customer Service Representative":["dash","f004","f005","f010"]};
+const T={"Delivery Date":"date",Scheduled:"date",Date:"date",Qty:"number"};
+const P={
+f005:{t:"Delivery Monitoring",m:"SD",c:["Order No","Customer","Delivery Date","Status"],o:{Status:["Scheduled","In transit","Delivered","Delayed"]},r:[["SO-S01","Customer A","2026-12-20","Scheduled"],["SO-S02","Customer B","2026-12-22","In transit"]]},
+f006:{t:"Procurement Management",m:"MM",c:["Request No","Item","Supplier","Qty","Status"],o:{Status:["Requested","Approved","PO issued","Received"]},r:[["PR-001","Compressor unit","Supplier A","2","Requested"],["PR-002","Forklift battery","Supplier B","1","PO issued"]]},
+f007:{t:"Receiving and Quality Inspection",m:"QM, WM",c:["Receiving No","Equipment","Serial No","Storage Area","Inspection"],o:{"Storage Area":["Quarantine","Approved stock"],Inspection:["Pending","Approved","Rejected"]},r:[["RCV-001","Display chiller","SN-1001","Quarantine","Pending"],["RCV-002","Pallet rack","SN-1002","Approved stock","Approved"]]},
+f008:{t:"Workforce Assignment",m:"HCM",c:["Employee","Role","Date","Assignment"],u:["Employee","Date"],r:[["Technician 1","Installer","2026-12-18","Install chiller at Customer A"],["Technician 2","Repair","2026-12-18","Repair forklift"]]},
+f009:{t:"Asset Maintenance",m:"EAM",c:["Asset","Type","Scheduled","Status"],o:{Type:["Preventive","Corrective"],Status:["Scheduled","In progress","Done"]},r:[["Forklift 1","Preventive","2026-12-19","Scheduled"],["Service Van 2","Corrective","2026-12-17","In progress"]]},
+f010:{t:"Customer Service and Warranty",m:"CS",c:["Ticket No","Customer","Serial No","Request Type","Status"],o:{"Request Type":["Warranty claim","Repair","Delivery inquiry","Complaint"],Status:["Open","In progress","Resolved"]},r:[["TK-001","Customer A","SN-1001","Warranty claim","Open"],["TK-002","Customer B","SN-1002","Repair","In progress"]]},
+f011:{t:"Reports and Analytics",m:"All",c:["Indicator","Value","Source module"],r:[["On-time delivery rate","81.9%","SD"],["Service requests resolved","62.8%","CS"],["Items with stock discrepancies","38","WM"],["Units awaiting inspection","24","QM"],["Conflicting assignments","12","HCM"],["Unplanned downtime (hours)","75","EAM"]]}};
+const SC=[["dash","Dashboard","F-002"],["f003","Inventory Management","F-003"],["f004","Sales Orders","F-004"],...Object.entries(P).map(([k,v],i)=>[k,v.t,"F-0"+String(i+5).padStart(2,"0")])];
+const S={user:null,inv:[],ord:[],p:{},v:"dash",edit:null,q:"",arch:false,un:[]};let reg=false;
+const ok=id=>ROLES[S.user.role]==="*"||ROLES[S.user.role].includes(id);
+const isR=(...r)=>r.includes(S.user.role)||S.user.role==="Administrator";
+const msg=(t,g)=>{const m=$("#msg");m.textContent=t;m.style.color=g?"var(--ok)":"var(--e)";setTimeout(()=>m.textContent="",5000)};
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+$("#rf [name=role]").innerHTML=j(Object.keys(ROLES).filter(r=>r!=="Administrator").map(r=>`<option>${r}</option>`));
+
+// ---------- views ----------
+function dash(){const a=S.inv.filter(i=>!i.archived),n=s=>S.ord.filter(o=>o.status===s).length;
+const k=[["Active inventory items",a.length],["Units on hand",a.reduce((x,i)=>x+i.stock,0)],["Units reserved",a.reduce((x,i)=>x+i.reserved,0)],["Low availability (5 or fewer)",a.filter(i=>i.stock-i.reserved<=5).length],["Orders reserved",n("Reserved")],["Orders delivered",n("Delivered")],["Orders cancelled",n("Cancelled")]];
+return `<div class="grid">${j(k.map(([l,v])=>`<div class="card"><div class="k">${v}</div>${l}</div>`))}</div><h3>Features</h3><div class="grid">${j(SC.filter(s=>s[0]!=="dash"&&ok(s[0])).map(s=>`<div class="card" data-v="${s[0]}" style="cursor:pointer"><b>${s[2]}</b><br>${s[1]}<br><small>${P[s[0]]?"Interactive prototype":"Fully functional"}</small></div>`))}</div>`}
+const canInv=()=>isR("Warehouse Staff"),canOrd=()=>isR("Sales Representative");
+function invTable(){const q=S.q.toLowerCase(),rows=S.inv.filter(i=>(S.arch||!i.archived)&&(i.sku+i.name+i.category).toLowerCase().includes(q)).sort((a,b)=>a.sku.localeCompare(b.sku));
+return `<table><tr><th>SKU</th><th>Name</th><th>Category</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Location</th><th>Status</th>${canInv()?"<th></th>":""}</tr>${j(rows.map(i=>`<tr><td>${esc(i.sku)}</td><td>${esc(i.name)}</td><td>${esc(i.category)}</td><td>${i.stock}</td><td>${i.reserved}</td><td>${i.stock-i.reserved}</td><td>${esc(i.location)}</td><td>${i.archived?"Archived":"Active"}</td>${canInv()?`<td><button class="btn s" data-a="edit:${i.sku}">Edit</button><button class="btn s" data-a="arch:${i.sku}">${i.archived?"Restore":"Archive"}</button></td>`:""}</tr>`))}</table>${rows.length?"":"<p>No records found.</p>"}`}
+function invView(){const e=S.edit&&S.inv.find(i=>i.sku===S.edit),v=k=>esc(e?e[k]:"");
+return (canInv()?`<div class="card"><h3>${e?"Edit item "+esc(e.sku):"Add inventory item"}</h3><form id="invf" class="row" novalidate><div><label>SKU</label><input name="sku" value="${v("sku")}" ${e?"readonly":""}></div><div><label>Name</label><input name="name" value="${v("name")}"></div><div><label>Category</label><input name="category" value="${v("category")}"></div><div><label>Stock on hand</label><input name="stock" type="number" min="0" value="${v("stock")}"></div><div><label>Warehouse location</label><input name="location" value="${v("location")}"></div><div><button class="btn">${e?"Save changes":"Add item"}</button>${e?'<button type="button" class="btn s" data-a="stop">Cancel</button>':""}</div></form><div class="err" id="ie"></div></div>`:'<div class="pt">Your role has read-only access to inventory.</div>')+
+`<div class="card"><div class="row"><div><label>Search</label><input id="q" value="${esc(S.q)}" placeholder="SKU, name or category"></div><div><label><input type="checkbox" id="arch" style="width:auto" ${S.arch?"checked":""}> Show archived</label></div></div><div id="itab">${invTable()}</div></div>`}
+function ordView(){const av=S.inv.filter(i=>!i.archived&&i.stock-i.reserved>0),rows=[...S.ord].sort((a,b)=>b.orderNo.localeCompare(a.orderNo)),act=isR("Sales Representative","Warehouse Staff");
+return (canOrd()?`<div class="card"><h3>New sales order (stock is checked and reserved automatically)</h3><form id="ordf" class="row" novalidate><div><label>Customer</label><input name="customer"></div><div><label>Product</label><select name="sku"><option value="">Select product</option>${j(av.map(i=>`<option value="${esc(i.sku)}">${esc(i.sku)} - ${esc(i.name)} (available ${i.stock-i.reserved})</option>`))}</select></div><div><label>Quantity</label><input name="qty" type="number" min="1"></div><div><label>Delivery date</label><input name="date" type="date" min="${today()}"></div><div><button class="btn">Check and reserve</button></div></form><div class="err" id="oe"></div></div>`:'<div class="pt">Your role can view orders but not create them.</div>')+
+`<div class="card"><table><tr><th>Order No</th><th>Customer</th><th>Product</th><th>Qty</th><th>Delivery</th><th>Status</th>${act?"<th></th>":""}</tr>${j(rows.map(o=>`<tr><td>${esc(o.orderNo)}</td><td>${esc(o.customer)}</td><td>${esc(o.sku)} ${esc(o.product)}</td><td>${o.qty}</td><td>${esc(o.deliveryDate)}</td><td><span class="tag ${o.status}">${o.status}</span></td>${act?`<td>${o.status==="Reserved"?`<button class="btn s" data-a="dlv:${o.id}">Deliver</button><button class="btn s" data-a="cxl:${o.id}">Cancel</button>`:""}</td>`:""}</tr>`))}</table>${rows.length?"":"<p>No orders yet.</p>"}</div>`}
+function proto(id){const c=P[id],d=S.p[id]??=c.r.map(r=>[...r]);
+return `<div class="pt"><b>Interactive prototype</b> (${c.m}). Sample data only; changes here are not saved to the database.</div><div class="card"><form id="pf" class="row" novalidate>${j(c.c.map(l=>`<div><label>${l}</label>${c.o?.[l]?`<select name="${l}">${j(c.o[l].map(x=>`<option>${x}</option>`))}</select>`:`<input name="${l}" type="${T[l]||"text"}">`}</div>`))}<div><button class="btn">Add record</button></div></form><div class="err" id="pe"></div></div><div class="card"><table><tr>${j(c.c.map(x=>`<th>${x}</th>`))}<th></th></tr>${j(d.map((r,i)=>`<tr>${j(r.map(x=>`<td>${esc(x)}</td>`))}<td><button class="btn s" data-a="rm:${i}">Remove</button></td></tr>`))}</table></div>`}
+function render(){$("#nav").innerHTML=j(SC.filter(s=>ok(s[0])).map(s=>`<a data-v="${s[0]}" class="${S.v===s[0]?"on":""}">${s[2]} ${s[1]}</a>`));
+$("#who").textContent=`${S.user.name} (${S.user.role})`;$("#title").textContent=SC.find(s=>s[0]===S.v)[1];
+$("#pg").innerHTML=({dash,f003:invView,f004:ordView}[S.v]||(()=>proto(S.v)))()}
+const refresh=()=>{const a=document.activeElement;if(a&&/INPUT|SELECT/.test(a.tagName)&&$("#pg").contains(a))return;if(S.user)render()};
+
+// ---------- actions ----------
+async function saveInv(d){const er=m=>$("#ie").textContent=m,sku=d.sku.trim().toUpperCase(),name=d.name.trim(),cat=d.category.trim(),loc=d.location.trim(),st=Number(d.stock);
+if(!/^[A-Z0-9-]{2,20}$/.test(sku))return er("SKU must be 2-20 letters, numbers or dashes.");
+if(!name||!cat||!loc)return er("Name, category and location are required.");
+if(d.stock===""||!Number.isInteger(st)||st<0)return er("Stock must be a whole number of 0 or more.");
+try{if(S.edit){const i=S.inv.find(x=>x.sku===S.edit);if(st<i.reserved)return er(`Stock cannot be below the reserved quantity (${i.reserved}).`);await updateDoc(doc(db,"inventory",S.edit),{name,category:cat,location:loc,stock:st});S.edit=null;msg("Item updated.",1)}
+else{const r=doc(db,"inventory",sku);if((await getDoc(r)).exists())return er("This SKU already exists.");await setDoc(r,{sku,name,category:cat,location:loc,stock:st,reserved:0,archived:false});msg("Item added.",1)}
+render()}catch(x){er(x.message)}}
+async function saveOrd(d){const er=m=>$("#oe").textContent=m,cu=d.customer.trim(),q=Number(d.qty);
+if(cu.length<2)return er("Enter the customer name.");if(!d.sku)return er("Select a product.");
+if(d.qty===""||!Number.isInteger(q)||q<1)return er("Quantity must be a whole number of 1 or more.");
+if(!d.date||d.date<today())return er("Select a delivery date that is today or later.");
+const orderNo="SO-"+Date.now().toString().slice(-7),ir=doc(db,"inventory",d.sku),or=doc(collection(db,"orders"));
+try{await runTransaction(db,async t=>{const s=await t.get(ir);if(!s.exists()||s.data().archived)throw Error("Product is not available.");const i=s.data(),av=i.stock-i.reserved;
+if(q>av)throw Error(`Insufficient stock. Available: ${av}, requested: ${q}.`);
+t.update(ir,{reserved:i.reserved+q});t.set(or,{orderNo,customer:cu,sku:d.sku,product:i.name,qty:q,deliveryDate:d.date,status:"Reserved",createdBy:S.user.email,createdAt:serverTimestamp()})});
+msg(`Order ${orderNo} confirmed and stock reserved.`,1);render()}catch(x){er(x.message)}}
+async function closeOrd(id,deliver){try{await runTransaction(db,async t=>{const or=doc(db,"orders",id),o=await t.get(or);if(o.data().status!=="Reserved")throw Error("Order is not in Reserved status.");
+const ir=doc(db,"inventory",o.data().sku),i=await t.get(ir),q=o.data().qty;
+t.update(ir,deliver?{stock:i.data().stock-q,reserved:i.data().reserved-q}:{reserved:i.data().reserved-q});t.update(or,{status:deliver?"Delivered":"Cancelled"})});
+msg(deliver?"Order delivered; stock updated.":"Order cancelled; reservation released.",1)}catch(x){msg(x.message)}}
+function addP(d){const c=P[S.v],er=m=>$("#pe").textContent=m,rows=S.p[S.v];
+if(c.c.some(l=>!String(d[l]).trim()))return er("All fields are required.");
+if(c.u){const ix=c.u.map(l=>c.c.indexOf(l));if(rows.some(r=>ix.every(i=>r[i].toLowerCase()===d[c.c[i]].trim().toLowerCase())))return er(`Conflict: ${c.u.join(" and ")} already has an assignment.`)}
+rows.push(c.c.map(l=>d[l].trim()));render()}
+
+// ---------- events ----------
+document.addEventListener("click",async e=>{const n=e.target.closest("[data-v]");if(n){S.v=n.dataset.v;S.edit=null;return render()}
+const b=e.target.closest("[data-a]");if(!b)return;const[a,k]=b.dataset.a.split(":");
+if(a==="edit"){S.edit=k;render()}else if(a==="stop"){S.edit=null;render()}
+else if(a==="arch"){const i=S.inv.find(x=>x.sku===k);if(!i.archived&&i.reserved>0)return msg("Cannot archive an item with active reservations.");await updateDoc(doc(db,"inventory",k),{archived:!i.archived});msg(i.archived?"Item restored.":"Item archived.",1)}
+else if(a==="dlv"||a==="cxl")closeOrd(k,a==="dlv");
+else if(a==="rm"){S.p[S.v].splice(+k,1);render()}});
+document.addEventListener("input",e=>{if(e.target.id==="q"){S.q=e.target.value;$("#itab").innerHTML=invTable()}});
+document.addEventListener("change",e=>{if(e.target.id==="arch"){S.arch=e.target.checked;$("#itab").innerHTML=invTable()}});
+document.addEventListener("submit",e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f));
+if(f.id==="invf")saveInv(d);else if(f.id==="ordf")saveOrd(d);else if(f.id==="pf")addP(d)});
+$("#sw").onclick=e=>{e.preventDefault();const l=$("#lf").classList.toggle("hide");$("#rf").classList.toggle("hide",!l);$("#sw").textContent=l?"Back to log in":"Create an account";$("#ae").textContent=""};
+$("#out").onclick=()=>signOut(auth);
+const aerr=m=>$("#ae").textContent=m,fe=x=>msg("Database error ("+x.code+"). Check Firestore rules.");
+$("#lf").addEventListener("submit",async e=>{const d=Object.fromEntries(new FormData(e.target));aerr("");
+if(!d.email.trim()||!d.password)return aerr("Enter your email and password.");
+try{await signInWithEmailAndPassword(auth,d.email.trim(),d.password)}catch(x){aerr(x.code==="auth/invalid-credential"?"Invalid email or password.":x.code)}});
+$("#rf").addEventListener("submit",async e=>{const d=Object.fromEntries(new FormData(e.target)),name=d.name.trim(),email=d.email.trim();aerr("");
+if(name.length<2)return aerr("Enter your full name.");if(!/^\S+@\S+\.\S+$/.test(email))return aerr("Enter a valid email address.");if(d.password.length<6)return aerr("Password must be at least 6 characters.");
+reg=true;try{const c=await createUserWithEmailAndPassword(auth,email,d.password);await setDoc(doc(db,"users",c.user.uid),{name,email,role:d.role});reg=false;boot(c.user)}catch(x){reg=false;aerr(x.code==="auth/email-already-in-use"?"This email is already registered.":x.code||x.message)}});
+
+// ---------- session ----------
+async function boot(u){if(S.user?.uid===u.uid)return;const s=await getDoc(doc(db,"users",u.uid));
+if(!s.exists()){await signOut(auth);return aerr("User profile not found.")}
+S.user={uid:u.uid,email:u.email,...s.data()};S.v="dash";$("#auth").classList.add("hide");$("#app").classList.remove("hide");
+S.un=[onSnapshot(collection(db,"inventory"),n=>{S.inv=n.docs.map(d=>({id:d.id,...d.data()}));refresh()},fe),onSnapshot(collection(db,"orders"),n=>{S.ord=n.docs.map(d=>({id:d.id,...d.data()}));refresh()},fe)];render()}
+onAuthStateChanged(auth,u=>{if(u){if(!reg)boot(u)}else{S.un.forEach(f=>f());S.un=[];S.user=null;S.inv=[];S.ord=[];$("#app").classList.add("hide");$("#auth").classList.remove("hide");$("#lf").reset()}});
+</script></body></html>
